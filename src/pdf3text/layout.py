@@ -1,14 +1,22 @@
+"""Turn glyph bounding boxes into fixed-width, `pdftotext -layout`-style text.
+
+The PDF library extracts glyph text and bboxes; everything in this module is our
+own layout logic: clustering glyphs into rows, mapping rows onto a character
+grid, grouping glyphs into runs, and painting them into fixed-width cells.
+"""
+
 from dataclasses import dataclass
 from statistics import median
 from typing import Literal
 from unicodedata import combining, east_asian_width
-
 
 LayoutUnit = Literal["word", "line"]
 
 
 @dataclass(frozen=True)
 class BBox:
+    """An axis-aligned bounding box in PDF points (y grows downward)."""
+
     x0: float
     y0: float
     x1: float
@@ -24,17 +32,27 @@ class BBox:
 
     @property
     def cy(self) -> float:
+        """Vertical center, used to group glyphs into rows."""
         return (self.y0 + self.y1) / 2.0
 
 
 @dataclass(frozen=True)
 class TextBox:
+    """A piece of text (one glyph or one line fragment) with its bbox."""
+
     text: str
     bbox: BBox
 
 
 @dataclass(frozen=True)
 class Run:
+    """A contiguous chunk of text placed as a unit onto the character grid.
+
+    ``space_before`` is the number of blank cells requested ahead of the run;
+    ``preserve_space_position`` keeps the run anchored to its bbox column
+    instead of collapsing that leading gap.
+    """
+
     text: str
     bbox: BBox
     space_before: int = 0
@@ -43,12 +61,20 @@ class Run:
 
 @dataclass(frozen=True)
 class LayoutConfig:
+    """Knobs controlling how bboxes are mapped onto the character grid."""
+
+    # Fixed grid width in characters; None derives width from the page instead.
     columns: int | None = 120
+    # Multipliers to loosen/tighten inferred horizontal and vertical spacing.
     char_scale: float = 1.0
     line_scale: float = 1.0
+    # Fraction of glyph height within which glyphs count as the same row.
     row_tolerance: float = 0.55
+    # Bbox gap (as a fraction of char width) that reads as a space between runs.
     space_gap_ratio: float = 0.45
+    # "word": place per-word runs; "line": place whole raw line fragments.
     unit: LayoutUnit = "word"
+    # Floors that keep width/height estimates from collapsing to zero.
     min_char_width: float = 2.5
     min_line_height: float = 4.0
 
@@ -58,10 +84,10 @@ def layout_page(
     page_width: float,
     config: LayoutConfig | None = None,
 ) -> str:
-    """Return fixed-width text from glyph bboxes.
+    """Return fixed-width text laid out from glyph bboxes.
 
-    The PDF library has already done parsing. Everything below is our layout:
-    row clustering, column selection, conflict handling, and whitespace.
+    Filters to printable glyphs, estimates character/line size, clusters glyphs
+    into rows mapped onto a grid, then renders each row into fixed-width cells.
     """
 
     config = config or LayoutConfig()
@@ -71,62 +97,121 @@ def layout_page(
 
     origin_x = min(g.bbox.x0 for g in visible)
     char_width = _estimate_char_width(visible, page_width, config)
-    natural_char_width = _median_glyph_width(visible, config) if config.unit == "word" else char_width
+    natural_char_width = (
+        _median_glyph_width(visible, config) if config.unit == "word" else char_width
+    )
     rows = _cluster_rows(visible, config)
     if not rows:
         return ""
 
     line_height = _estimate_line_height(rows, config)
-    row_map = _line_row_map(rows, line_height) if config.unit == "line" else _grid_row_map(rows, line_height)
+    row_map = (
+        _line_row_map(rows, line_height)
+        if config.unit == "line"
+        else _grid_row_map(rows, line_height)
+    )
 
     width = config.columns or max(1, round(page_width / char_width))
-    lines: list[str] = []
-    for index in range(max(row_map) + 1):
-        row_glyphs = sorted(row_map.get(index, []), key=lambda g: (g.bbox.x0, g.bbox.y0))
-        cells = [" "] * width
-        last_x1: float | None = None
-        last_col = -1
-        runs = (
-            _line_runs(row_glyphs)
-            if config.unit == "line"
-            else _row_runs(row_glyphs, natural_char_width, config)
+    lines = [
+        _render_row(
+            row_map.get(index, []),
+            width,
+            origin_x,
+            char_width,
+            natural_char_width,
+            config,
         )
-        for run in runs:
-            col = max(0, min(width - 1, int((run.bbox.x0 - origin_x) / char_width)))
-            if run.space_before:
-                collapsed_col = min(width - 1, last_col + run.space_before + 1)
-                if not run.preserve_space_position and col - last_col - 1 <= 8:
-                    col = collapsed_col
-                else:
-                    col = max(col, collapsed_col)
-            if last_x1 is not None:
-                gap = run.bbox.x0 - last_x1
-                if gap >= natural_char_width * config.space_gap_ratio and col <= last_col + 1:
-                    col = min(width - 1, last_col + 2)
-            col = max(col, min(width - 1, last_col + 1))
-            for ch in run.text:
-                if not _is_printable(ch):
-                    continue
-                if combining(ch):
-                    if col > 0:
-                        cells[col - 1] += ch
-                    continue
-                ch_width = _display_width(ch)
-                col = _next_free_cells(cells, col, ch_width)
-                if col + ch_width > width:
-                    break
-                cells[col] = ch
-                for offset in range(1, ch_width):
-                    cells[col + offset] = ""
-                col += ch_width
-            last_x1 = max(last_x1 or run.bbox.x1, run.bbox.x1)
-            last_col = max(last_col, col - 1)
-        lines.append("".join(cells).rstrip())
-
+        for index in range(max(row_map) + 1)
+    ]
     return "\n".join(_trim_trailing_blank_lines(lines))
 
 
+def _render_row(
+    row_glyphs: list[TextBox],
+    width: int,
+    origin_x: float,
+    char_width: float,
+    natural_char_width: float,
+    config: LayoutConfig,
+) -> str:
+    """Paint one row of glyphs into a fixed-width line and return it rstripped."""
+    row_glyphs = sorted(row_glyphs, key=lambda g: (g.bbox.x0, g.bbox.y0))
+    runs = (
+        _line_runs(row_glyphs)
+        if config.unit == "line"
+        else _row_runs(row_glyphs, natural_char_width, config)
+    )
+
+    cells = [" "] * width
+    last_x1: float | None = None  # right edge of the last placed run, in points
+    last_col = -1  # last cell written into, so runs never overwrite each other
+    for run in runs:
+        col = _run_start_col(
+            run, width, origin_x, char_width, natural_char_width, last_x1, last_col, config
+        )
+        col = _paint_run(run, cells, col, width)
+        last_x1 = max(last_x1 or run.bbox.x1, run.bbox.x1)
+        last_col = max(last_col, col - 1)
+    return "".join(cells).rstrip()
+
+
+def _run_start_col(
+    run: Run,
+    width: int,
+    origin_x: float,
+    char_width: float,
+    natural_char_width: float,
+    last_x1: float | None,
+    last_col: int,
+    config: LayoutConfig,
+) -> int:
+    """Choose the starting column for a run, reconciling bbox position vs. spacing."""
+    # Ideal column straight from the bbox, clamped to the grid.
+    col = max(0, min(width - 1, int((run.bbox.x0 - origin_x) / char_width)))
+
+    # A run that carries a requested space count wants that many blanks after the
+    # previous run. Collapse a modest bbox gap to that count, but let a run that
+    # insists on its position (or sits far to the right) keep the wider of the two.
+    if run.space_before:
+        collapsed_col = min(width - 1, last_col + run.space_before + 1)
+        if not run.preserve_space_position and col - last_col - 1 <= 8:
+            col = collapsed_col
+        else:
+            col = max(col, collapsed_col)
+
+    # Force at least one blank cell when the bbox gap is wide enough to read as a space.
+    if last_x1 is not None:
+        gap = run.bbox.x0 - last_x1
+        if gap >= natural_char_width * config.space_gap_ratio and col <= last_col + 1:
+            col = min(width - 1, last_col + 2)
+
+    # Never step onto or behind the previous run.
+    return max(col, min(width - 1, last_col + 1))
+
+
+def _paint_run(run: Run, cells: list[str], col: int, width: int) -> int:
+    """Write a run's glyphs into ``cells`` from ``col``; return the column past the run."""
+    for ch in run.text:
+        if not _is_printable(ch):
+            continue
+        if combining(ch):
+            # Combining marks attach to the previous cell rather than taking one.
+            if col > 0:
+                cells[col - 1] += ch
+            continue
+        ch_width = _display_width(ch)
+        col = _next_free_cells(cells, col, ch_width)
+        if col + ch_width > width:
+            break
+        cells[col] = ch
+        for offset in range(1, ch_width):
+            cells[col + offset] = ""  # wide glyph: keep its trailing cell(s) empty
+        col += ch_width
+    return col
+
+
 def row_center(row: list[TextBox]) -> float:
+    """Median vertical center of a row's glyphs, robust to outlier bboxes."""
     return median(g.bbox.cy for g in row)
 
 
@@ -207,7 +292,10 @@ def _cluster_rows(glyphs: list[TextBox], config: LayoutConfig) -> list[list[Text
         if glyph.bbox.height > 0:
             heights.append(glyph.bbox.height)
 
-    tolerance = max(config.min_line_height / 2, median(heights or [config.min_line_height]) * config.row_tolerance)
+    tolerance = max(
+        config.min_line_height / 2,
+        median(heights or [config.min_line_height]) * config.row_tolerance,
+    )
 
     rows: list[list[TextBox]] = []
     for glyph in sorted(glyphs, key=lambda g: g.bbox.cy):
@@ -252,7 +340,11 @@ def _row_runs(glyphs: list[TextBox], natural_char_width: float, config: LayoutCo
 
 
 def _line_runs(glyphs: list[TextBox]) -> list[Run]:
-    return [Run(text=g.text, bbox=g.bbox, preserve_space_position=True) for g in glyphs if g.text.strip()]
+    return [
+        Run(text=g.text, bbox=g.bbox, preserve_space_position=True)
+        for g in glyphs
+        if g.text.strip()
+    ]
 
 
 def _make_run(glyphs: list[TextBox], space_before: int, preserve_space_position: bool) -> Run:
@@ -271,9 +363,7 @@ def _make_run(glyphs: list[TextBox], space_before: int, preserve_space_position:
 
 
 def _next_free_cells(cells: list[str], col: int, width: int) -> int:
-    while col + width <= len(cells) and any(
-        cell != " " for cell in cells[col : col + width]
-    ):
+    while col + width <= len(cells) and any(cell != " " for cell in cells[col : col + width]):
         col += 1
     return col
 

@@ -4,7 +4,6 @@ from ..layout import TextBox
 from .diacritics import normalize_diacritics
 from .ligatures import normalize_ligatures
 
-
 TextBoxTrick = Callable[[list[TextBox]], list[TextBox]]
 
 AVAILABLE_TRICKS: dict[str, TextBoxTrick] = {

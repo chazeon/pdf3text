@@ -1,6 +1,5 @@
 from ..layout import BBox, TextBox
 
-
 SPACING_TO_COMBINING = {
     "\u02da": "\u030a",  # ring above, as in Angstrom table headers
 }

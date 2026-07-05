@@ -1,6 +1,5 @@
 from ..layout import TextBox
 
-
 LIGATURES = str.maketrans(
     {
         "\ufb00": "ff",

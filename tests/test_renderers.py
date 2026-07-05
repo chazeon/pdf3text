@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from pdf3text import renderers
 
 
@@ -11,7 +13,7 @@ class FakeScreen:
         self.background = (char, attr)
 
 
-def test_curses_cursor_hide_is_best_effort(monkeypatch) -> None:
+def test_curses_cursor_hide_is_best_effort(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_curses = SimpleNamespace(
         error=RuntimeError,
         curs_set=lambda visibility: (_ for _ in ()).throw(RuntimeError()),
@@ -21,7 +23,7 @@ def test_curses_cursor_hide_is_best_effort(monkeypatch) -> None:
     renderers._hide_curses_cursor()
 
 
-def test_curses_uses_terminal_default_colors(monkeypatch) -> None:
+def test_curses_uses_terminal_default_colors(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[tuple[str, object]] = []
 
     def record(name: str, value: object = None) -> None:
@@ -48,7 +50,7 @@ def test_curses_uses_terminal_default_colors(monkeypatch) -> None:
     ]
 
 
-def test_curses_color_setup_falls_back(monkeypatch) -> None:
+def test_curses_color_setup_falls_back(monkeypatch: pytest.MonkeyPatch) -> None:
     fake_curses = SimpleNamespace(
         error=RuntimeError,
         start_color=lambda: (_ for _ in ()).throw(RuntimeError()),

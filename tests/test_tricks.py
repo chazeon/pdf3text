@@ -55,8 +55,5 @@ def test_tricks_can_be_selected() -> None:
         "".join(box.text for box in apply_text_box_tricks(boxes, ("diacritics",)))
         == "A\u030a\ufb01"
     )
-    assert (
-        "".join(box.text for box in apply_text_box_tricks(boxes, ("ligatures",)))
-        == "A\u02dafi"
-    )
+    assert "".join(box.text for box in apply_text_box_tricks(boxes, ("ligatures",))) == "A\u02dafi"
     assert "".join(box.text for box in apply_text_box_tricks(boxes, ())) == "A\u02da\ufb01"

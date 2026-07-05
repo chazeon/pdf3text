@@ -1,6 +1,7 @@
 import curses
 import sys
 from collections.abc import Sequence
+from typing import Any
 
 from .extract import ExtractedPage
 
@@ -64,7 +65,7 @@ def _hide_curses_cursor() -> None:
         pass
 
 
-def _configure_curses_colors(stdscr: curses.window) -> int:
+def _configure_curses_colors(stdscr: Any) -> int:
     try:
         curses.start_color()
         curses.use_default_colors()
@@ -113,7 +114,7 @@ def render_asciimatics(pages: Sequence[ExtractedPage]) -> None:
 
     lines = pages_to_text(pages).splitlines()
 
-    def run(screen: object) -> None:
+    def run(screen: Any) -> None:
         offset_y = 0
         offset_x = 0
         while True:

@@ -14,7 +14,6 @@ from .renderers import (
 )
 from .tricks import AVAILABLE_TRICKS, DEFAULT_TRICKS
 
-
 RENDERERS = {
     "extract": render_plain,
     "rich": render_rich,
@@ -63,10 +62,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--tricks",
         default="all",
-        help=(
-            "comma-separated text cleanup tricks: "
-            f"{','.join(AVAILABLE_TRICKS)}, all, or none"
-        ),
+        help=(f"comma-separated text cleanup tricks: {','.join(AVAILABLE_TRICKS)}, all, or none"),
     )
     return parser
 

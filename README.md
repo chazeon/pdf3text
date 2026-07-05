@@ -20,4 +20,13 @@ uv run pdf3text textual sample.pdf --page 1
 uv run pdf3text asciimatics sample.pdf --page 1
 ```
 
+## Check
+
+```bash
+uv run pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+```
+
 Use `--unit line` to place whole raw PDF line fragments by bbox instead of placing word runs. The CLI defaults to `120` columns for word mode and `160` columns for line mode. Use `--columns` to tune the horizontal grid, and use `--char-scale`, `--line-scale`, and `--space-gap-ratio` when the inferred spacing is too loose or too tight.
