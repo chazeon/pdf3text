@@ -1,4 +1,4 @@
-"""BBox-only PDF layout experiments."""
+"""BBox-only PDF layout tools."""
 
 __all__ = ["__version__"]
 

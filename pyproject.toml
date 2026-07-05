@@ -1,7 +1,7 @@
 [project]
 name = "pdf3text"
 version = "0.1.0"
-description = "Experiments for recreating pdftotext -layout from PDF glyph bounding boxes."
+description = "Recreate pdftotext -layout from PDF glyph bounding boxes."
 readme = "README.md"
 requires-python = ">=3.10,<3.15"
 dependencies = [

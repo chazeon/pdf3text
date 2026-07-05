@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="pdf3text",
-        description="BBox-only pdftotext -layout experiments.",
+        description="BBox-only pdftotext -layout tools.",
     )
     parser.add_argument("command", choices=sorted(RENDERERS))
     parser.add_argument("pdf", type=Path)
